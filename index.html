@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>재무 스코어카드 — DART 실데이터</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    font-family: "Pretendard", "Apple SD Gothic Neo", sans-serif;
+    background: linear-gradient(160deg, #0f1420 0%, #1a2236 100%);
+    min-height: 100vh; color: #eef1f7; display: flex; flex-direction: column;
+    align-items: center; padding: 48px 20px; word-break: keep-all;
+  }
+  .eyebrow { font-size: 13px; letter-spacing: .25em; color: #7c8db5; font-weight: 600; }
+  h1 { font-size: 30px; font-weight: 800; margin: 8px 0 4px; }
+  h1 .em { color: #5b8cff; }
+  .sub { color: #8e9bb8; font-size: 14px; margin-bottom: 28px; }
+  form { display: flex; gap: 10px; width: 100%; max-width: 520px; }
+  input {
+    flex: 1; padding: 15px 18px; font-size: 17px; border-radius: 14px;
+    border: 1px solid #2e3a55; background: #141b2d; color: #eef1f7; outline: none;
+    font-family: inherit;
+  }
+  input:focus { border-color: #5b8cff; }
+  button {
+    padding: 15px 26px; font-size: 16px; font-weight: 700; border: 0;
+    border-radius: 14px; background: #5b8cff; color: #fff; cursor: pointer;
+    font-family: inherit;
+  }
+  button:disabled { opacity: .5; }
+  .status {
+    margin-top: 18px; font-size: 13.5px; min-height: 22px; color: #8e9bb8;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .pill {
+    padding: 4px 12px; border-radius: 999px; font-weight: 700; font-size: 12.5px;
+  }
+  .pill.hit  { background: #11331f; color: #4ade80; border: 1px solid #1e5a35; }
+  .pill.miss { background: #16263f; color: #5b8cff; border: 1px solid #27406b; }
+  .company { margin-top: 30px; text-align: center; display: none; }
+  .company h2 { font-size: 24px; font-weight: 800; }
+  .company .meta { color: #8e9bb8; font-size: 13.5px; margin-top: 4px; }
+  .cards { display: flex; gap: 16px; margin-top: 22px; flex-wrap: wrap; justify-content: center; }
+  .card {
+    width: 218px; padding: 26px 22px; border-radius: 20px;
+    background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.09);
+    backdrop-filter: blur(8px); text-align: center;
+    opacity: 0; transform: translateY(14px); transition: all .45s ease;
+  }
+  .card.show { opacity: 1; transform: none; }
+  .card .label { font-size: 14px; color: #9fb0d0; font-weight: 600; }
+  .card .value { font-size: 40px; font-weight: 800; margin: 10px 0 4px; font-variant-numeric: tabular-nums; }
+  .card .desc { font-size: 12px; color: #6e7c9c; }
+  .err { color: #f87171; margin-top: 20px; font-size: 14.5px; }
+  .src { margin-top: 34px; font-size: 12px; color: #5d6a88; }
+</style>
+</head>
+<body>
+  <div class="eyebrow">FIN:NECT LIVE DEMO</div>
+  <h1>재무 스코어카드 <span class="em">— DART 실데이터</span></h1>
+  <div class="sub">종목명 입력 → 금감원 전자공시 재무제표 → 핵심 지표 3개</div>
+
+  <form id="f">
+    <input id="q" placeholder="종목명 (예: 삼성전자)" autocomplete="off" autofocus>
+    <button id="btn">조회</button>
+  </form>
+  <div class="status" id="status"></div>
+  <div class="err" id="err"></div>
+
+  <div class="company" id="company">
+    <h2 id="cname"></h2>
+    <div class="meta" id="cmeta"></div>
+    <div class="cards" id="cards"></div>
+  </div>
+
+  <div class="src">출처: 금융감독원 DART OpenAPI · 교육용 데모 (투자 판단 자료 아님)</div>
+
+<script>
+const $ = id => document.getElementById(id);
+$('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = $('q').value.trim();
+  if (!q) return;
+  $('btn').disabled = true;
+  $('err').textContent = '';
+  $('status').innerHTML = '⏳ 조회 중…';
+  const t0 = performance.now();
+  try {
+    const r = await fetch('/api/score?q=' + encodeURIComponent(q));
+    const d = await r.json();
+    const ms = Math.round(performance.now() - t0);
+    if (d.error) { $('err').textContent = d.error; $('status').textContent = ''; $('company').style.display='none'; return; }
+    $('status').innerHTML = d.cache_hit
+      ? `<span class="pill hit">⚡ 캐시 HIT — API 호출 0건 · ${ms}ms</span><span>분기 재무제표는 불변 → 한 번 받으면 저장해서 재사용</span>`
+      : `<span class="pill miss">🌐 DART 실호출 → 캐시 저장 · ${ms}ms</span><span>다음 조회부터는 캐시에서 즉시</span>`;
+    $('cname').textContent = d.name + ' (' + d.stock + ')';
+    $('cmeta').textContent = d.year + ' 사업보고서 · ' + (d.fs_div === 'CFS' ? '연결' : '별도') + '재무제표 기준';
+    const cards = $('cards'); cards.innerHTML = '';
+    Object.entries(d.metrics).forEach(([k, m], i) => {
+      const el = document.createElement('div'); el.className = 'card';
+      const v = m.value === null ? '—' : m.value.toLocaleString();
+      el.innerHTML = `<div class="label">${k}</div><div class="value">${v}<small style="font-size:18px;color:#9fb0d0;"> ${m.unit}</small></div><div class="desc">${m.desc}</div>`;
+      cards.appendChild(el);
+      setTimeout(() => el.classList.add('show'), 80 + i * 140);
+    });
+    $('company').style.display = 'block';
+  } catch (err) {
+    $('err').textContent = '서버 오류: ' + err.message;
+  } finally { $('btn').disabled = false; }
+});
+// ?q=삼성전자 로 진입 시 자동 조회 (리허설·공유 링크용)
+const auto = new URLSearchParams(location.search).get('q');
+if (auto) { $('q').value = auto; $('f').dispatchEvent(new Event('submit')); }
+</script>
+</body>
+</html>
